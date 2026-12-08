@@ -1,4 +1,4 @@
-name: Automated Audit + Review (secretless)
+name: Repository Audit (read-only, secretless)
 
 on:
   workflow_dispatch:
@@ -9,16 +9,16 @@ on:
         type: string
 
 concurrency:
-  group: auto-audit-${{ github.workflow }}-${{ github.ref }}
+  group: repository-audit-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
   contents: read
-  pull-requests: write
+  pull-requests: read
 
 jobs:
-  audit-and-review:
-    name: Audit, Review & Report (secretless)
+  audit:
+    name: Read-only audit (no write credentials)
     runs-on: ubuntu-latest
 
     steps:
@@ -31,7 +31,7 @@ jobs:
             exit 1
           fi
 
-      - name: Checkout pull request head (read-only, no persisted credentials)
+      - name: Checkout pull request head without persisted credentials
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
@@ -39,52 +39,17 @@ jobs:
           ref: refs/pull/${{ inputs.pr_number }}/head
 
       - name: Run repository validation audit (untrusted code, no credentials)
-        id: audit
         run: |
           echo "=== Running validate_repo.py ==="
-          if ! python3 scripts/validate_repo.py; then
-            echo "AUDIT_RESULT=FAILED" >> "$GITHUB_ENV"
-            echo "::error::Repository validation failed."
-            exit 1
-          fi
+          python3 scripts/validate_repo.py
 
-          echo "=== Checking for tracked secret-bearing files ==="
+          echo "=== Checking for tracked secret-bearing file names ==="
           if git ls-files | grep -E '(^|/)(\.env$|id_rsa|id_ed25519|.*\.pem|.*\.key)$' | grep -v '^\.env\.example$'; then
-            echo "AUDIT_RESULT=FAILED" >> "$GITHUB_ENV"
             echo "::error::Potential secret-bearing file is tracked."
             exit 1
           fi
 
           echo "=== Validating GitHub workflow YAML ==="
-          if ! ruby -e 'require "yaml"; Dir.glob(".github/**/*.{yml,yaml}").each { |f| YAML.load_file(f); puts "ok #{f}" }'; then
-            echo "AUDIT_RESULT=FAILED" >> "$GITHUB_ENV"
-            echo "::error::Invalid GitHub Actions YAML detected."
-            exit 1
-          fi
+          ruby -e 'require "yaml"; Dir.glob(".github/**/*.{yml,yaml}").each { |f| YAML.load_file(f); puts "ok #{f}" }'
 
-          echo "AUDIT_RESULT=PASSED" >> "$GITHUB_ENV"
-          echo "=== Audit complete: PASSED ==="
-
-      - name: Post audit result using the job-scoped GitHub token
-        if: always() && steps.audit.outcome != 'skipped'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ inputs.pr_number }}
-          AUDIT_RESULT: ${{ env.AUDIT_RESULT }}
-        run: |
-          if [[ "$AUDIT_RESULT" == "PASSED" ]]; then
-            BODY=$'## Automated Audit — secretless workflow\n\nRepository validation, tracked-file secret-name scan, and workflow YAML parsing passed.\n\nThis is an automated comment, not an independent human approval.'
-          else
-            BODY=$'## Automated Audit — secretless workflow\n\nAudit failed or did not complete. Review the workflow logs and fix the reported errors.\n\nThis is an automated comment, not an independent human approval.'
-          fi
-          gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body "$BODY"
-
-      - name: Request changes if audit failed
-        if: steps.audit.outcome == 'failure'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ inputs.pr_number }}
-        run: |
-          gh pr review "$PR_NUMBER" --request-changes \
-            --body "Automated validation failed. Review the workflow logs; this is not an independent security approval." \
-            --repo "$GITHUB_REPOSITORY"
+          echo "=== Read-only audit complete ==="
