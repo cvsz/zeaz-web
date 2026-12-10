@@ -22,8 +22,11 @@ for (const marker of ["ROUTE_PATTERN = 'www.zeaz.dev/*'", "TARGET_SCRIPT = 'zeaz
 if (/^\s*routes?\s*=/m.test(wrangler)) {
   throw new Error('Production route must be managed by scripts/cutover-route.mjs, not wrangler.toml.');
 }
-if (APPS.length !== 27) throw new Error(`Expected 27 apps, found ${APPS.length}`);
-for (const app of APPS) if (!site.includes(app.url)) throw new Error(`App missing from rendered UI: ${app.url}`);
+if (APPS.length !== 27) throw new Error(`Expected 27 apps in the API catalog, found ${APPS.length}`);
+for (const marker of ['zMoney','Thai Video Engine for real commerce','Sandbox Checkout','allowlisted THB catalog','signed webhooks','provenance']) {
+  if (!site.includes(marker)) throw new Error(`Missing zMoney marker: ${marker}`);
+}
+if (site.includes('active apps. One directory.')) throw new Error('Legacy app-directory section must not be rendered on the homepage.');
 const publisherMatches = site.match(/pagead2\.googlesyndication\.com\/pagead\/js\/adsbygoogle\.js\?client=ca-pub-4971034675329740/g) || [];
 if (publisherMatches.length !== 1) throw new Error(`Expected one AdSense loader, found ${publisherMatches.length}`);
-console.log(`Validation passed: ${APPS.length} apps, UI/API parity, corporate/security/deploy markers present.`);
+console.log(`Validation passed: ${APPS.length}-app API catalog, zMoney homepage detail, corporate/security/deploy markers present.`);
